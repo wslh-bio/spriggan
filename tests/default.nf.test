@@ -1,0 +1,119 @@
+nextflow_pipeline {
+
+    name "Test Workflow main.nf"
+    script "../main.nf"
+    tag "pipeline"
+
+    test("-profile test_full") {
+
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = "$baseDir" + "/samplesheets/test_full.csv"
+                ntc_regex   = "NTC"
+                run_name    = "test_full"
+            }
+        }
+
+        then {
+
+            // stable_name: All files + folders in ${params.outdir}/ with a stable name
+            def stable_name = getAllFilesFromDir(
+                                                params.outdir,
+                                                relative: true,
+                                                includeDir: true,
+                                                ignore: ['pipeline_info/*.{html,json,txt}']
+                                                )
+
+            def gc_stat = "${params.outdir}/gc/gc_stats_results.tsv"
+
+            if (gc_stat.contains("/dev-wslh") || gc_stat.contains("/prod-wslh")) {
+
+                // Setting up variables
+                def to_download_s3_gc_stat   = "s3:/" + "${params.outdir}/gc/gc_stats_results.tsv"
+                def to_download_s3_report    = "s3:/" + "${params.outdir}/report/test_full_spriggan_report.csv"
+                def to_download_s3_assembly  = "s3:/" + "${params.outdir}/assembly/assembly_stats_results.tsv"
+                def to_download_s3_bbduk     = "s3:/" + "${params.outdir}/bbduk/bbduk_results.tsv"
+                def to_download_s3_coverage  = "s3:/" + "${params.outdir}/coverage/coverage_stats.tsv"
+                def to_download_s3_kraken    = "s3:/" + "${params.outdir}/kraken/kraken_resu lts.tsv"
+                def to_download_s3_mlst      = "s3:/" + "${params.outdir}/mlst/Sample01.mlst.tsv"
+                def to_download_s3_quast     = "s3:/" + "${params.outdir}/quast/quast_results.tsv"
+
+                // Downloading files from S3
+                def s3_gc_stat  = downloadFromS3( to_download_s3_gc_stat  )
+                def s3_report   = downloadFromS3( to_download_s3_report   )
+                def s3_assembly = downloadFromS3( to_download_s3_assembly )
+                def s3_bbduk    = downloadFromS3( to_download_s3_bbduk    )
+                def s3_coverage = downloadFromS3( to_download_s3_coverage )
+                def s3_kraken   = downloadFromS3( to_download_s3_kraken   )
+                def s3_mlst     = downloadFromS3( to_download_s3_mlst     )
+                def s3_quast    = downloadFromS3( to_download_s3_quast    )
+
+                assertAll(
+                    { assert workflow.success                                           },
+                    { assert s3_gc_stat.exists()                                        },
+                    { assert s3_report.exists()                                         },
+                    { assert s3_assembly.exists()                                       },
+                    { assert s3_bbduk.exists()                                          },
+                    { assert s3_coverage.exists()                                       },
+                    { assert s3_kraken.exists()                                         },
+                    { assert s3_mlst.exists()                                           },
+                    { assert s3_quast.exists()                                          },
+                    { assert s3_gc_stat.getText().contains("Sample GC Content (%)")     },
+                    { assert s3_report.getText().contains("Sample01,test_full,")        },
+                    { assert s3_assembly.getText().contains("3987215")                  },
+                    { assert s3_bbduk.getText().contains("Reads Removed")               },
+                    { assert s3_coverage.getText().contains("Median Coverage")          },
+                    { assert s3_kraken.getText().contains("Acinetobacter baumannii")    },
+                    { assert s3_mlst.getText().contains("MLST2_Pasteur;MLST_Oxford")},
+                    { assert s3_quast.getText().contains("MLST_Oxford")                 },
+                    { assert s3_gc_stat.getText().contains("Assembly Length (bp)")      },
+                    { assert snapshot(
+                            removeNextflowVersion("$outputDir/pipeline_info/software_versions.yml"),
+                            // All stable path name, with a relative path
+                            stable_name
+                        ).match()
+                    }
+                )
+            } else {
+
+                // Setting up variables
+                def report    = "${params.outdir}/report/test_full_spriggan_report.csv"
+                def assembly  = "${params.outdir}/assembly/assembly_stats_results.tsv"
+                def bbduk     = "${params.outdir}/bbduk/bbduk_results.tsv"
+                def coverage  = "${params.outdir}/coverage/coverage_stats.tsv"
+                def kraken    = "${params.outdir}/kraken/kraken_results.tsv"
+                def mlst      = "${params.outdir}/mlst/Sample01.mlst.tsv"
+                def quast     = "${params.outdir}/quast/quast_results.tsv"
+
+                assertAll(
+                    { assert workflow.success                                                              },
+                    { assert file("${params.outdir}/report/test_full_spriggan_report.csv").exists()        },
+                    { assert file("${params.outdir}/assembly/assembly_stats_results.tsv").exists()         },
+                    { assert file("${params.outdir}/bbduk/bbduk_results.tsv").exists()                     },
+                    { assert file("${params.outdir}/coverage/coverage_stats.tsv").exists()                 },
+                    { assert file("${params.outdir}/kraken/kraken_results.tsv").exists()                   },
+                    { assert file("${params.outdir}/mlst/Sample01.mlst.tsv").exists()                       },
+                    { assert file("${params.outdir}/quast/quast_results.tsv").exists()                     },
+                    { assert file("${params.outdir}/report/test_full_spriggan_report.csv").exists()        },
+                    { assert path(gc_stat).getText().contains("Sample GC Content (%)")                     },
+                    { assert path(report).getText().contains("Sample01,test_full,")                        },
+                    { assert path(assembly).getText().contains("3987215")                                  },
+                    { assert path(bbduk).getText().contains("Reads Removed")                               },
+                    { assert path(coverage).getText().contains("Median Coverage")                          },
+                    { assert path(kraken).getText().contains("Acinetobacter baumannii")                    },
+                    { assert path(mlst).getText().contains("MLST_Oxford")                                  },
+                    { assert path(quast).getText().contains("Assembly Length (bp)")                        },
+                    { assert snapshot(
+                            // workflow.trace.succeeded().size(),
+                            removeNextflowVersion("$outputDir/pipeline_info/software_versions.yml"),
+                            // All stable path name, with a relative path
+                            stable_name
+                        ).match()
+                    }
+                )
+            }
+        }
+    }
+}
+
